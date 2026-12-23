@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mi 8 WebGL probe</title>
+<h1>Mi 8 WebGL probe</h1>
+<pre id="result" role="log"></pre>
+<pre id="metal" style="white-space:pre-wrap"></pre>
+<script>
+"use strict";
+
+const output = document.getElementById("result");
+
+function run(kind) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 32;
+  document.body.append(canvas);
+  const log = message => { output.textContent += kind + " " + message + "\n"; };
+  canvas.addEventListener("webglcontextcreationerror", event => {
+    log("creation error: " + (event.statusMessage || "no status message"));
+  });
+  canvas.addEventListener("webglcontextlost", () => log("context lost"));
+
+  let stage = "context";
+  try {
+    log("START");
+    const gl = canvas.getContext(kind, { antialias: false, preserveDrawingBuffer: true });
+    if (!gl) throw new Error("getContext returned null");
+    checkError();
+    stage = "version";
+    const glVersion = gl.getParameter(gl.VERSION);
+    checkError();
+    if (!glVersion) throw new Error("VERSION unavailable");
+    log("context PASS " + glVersion);
+
+    function checkError() {
+      const error = gl.getError();
+      if (error === gl.CONTEXT_LOST_WEBGL || gl.isContextLost()) {
+        throw new Error("context lost (GL error 0x" + error.toString(16) + ")");
+      }
+      if (error !== gl.NO_ERROR) throw new Error("GL error 0x" + error.toString(16));
+    }
+
+    function expectPixel(x, y, expected) {
+      const pixel = new Uint8Array(4);
+      gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      checkError();
+      if (pixel.join(",") !== expected) {
+        throw new Error("pixel (" + x + "," + y + ") was " + pixel + ", expected " + expected);
+      }
+    }
+
+    stage = "clear";
+    gl.disable(gl.DITHER);
+    gl.clearColor(1, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    checkError();
+    stage = "clear readback";
+    expectPixel(16, 16, "255,0,0,255");
+    log(stage + " PASS");
+
+    const es3 = kind === "webgl2";
+    const version = es3 ? "#version 300 es\n" : "";
+    function compile(type, source) {
+      const shader = gl.createShader(type);
+      if (!shader) throw new Error("createShader returned null");
+      gl.shaderSource(shader, version + source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        throw new Error(gl.getShaderInfoLog(shader) || "shader compilation failed");
+      }
+      return shader;
+    }
+
+    stage = "vertex shader";
+    const positionType = es3 ? "in" : "attribute";
+    const vertex = compile(gl.VERTEX_SHADER, positionType + " vec2 position;\n" +
+      "void main() { gl_Position = vec4(position, 0.0, 1.0); }");
+    stage = "fragment shader";
+    const fragment = compile(gl.FRAGMENT_SHADER, "precision mediump float;\n" + (es3
+      ? "out vec4 color;\nvoid main() { color = vec4(0.0, 1.0, 0.0, 1.0); }"
+      : "void main() { gl_FragColor = vec4(0.0, 1.0, 0.0, 1.0); }"));
+
+    stage = "link";
+    const program = gl.createProgram();
+    if (!program) throw new Error("createProgram returned null");
+    gl.attachShader(program, vertex);
+    gl.attachShader(program, fragment);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(program) || "program linking failed");
+    }
+
+    stage = "draw setup";
+    gl.useProgram(program);
+    const buffer = gl.createBuffer();
+    const position = gl.getAttribLocation(program, "position");
+    if (!buffer || position < 0) throw new Error("could not bind vertex positions");
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-0.8, -0.8, 0.8, -0.8, 0, 0.8]), gl.STATIC_DRAW);
+    gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+    gl.enableVertexAttribArray(position);
+    checkError();
+
+    stage = "draw";
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    checkError();
+    stage = "draw readback";
+    expectPixel(16, 16, "0,255,0,255");
+    expectPixel(0, 0, "255,0,0,255");
+    gl.deleteBuffer(buffer);
+    gl.deleteProgram(program);
+    gl.deleteShader(vertex);
+    gl.deleteShader(fragment);
+    log(stage + " PASS");
+  } catch (error) {
+    log(stage + " FAIL " + error.message);
+  }
+}
+
+const requested = new URLSearchParams(location.search).get("api");
+if (requested === "webgl" || requested === "webgl2") {
+  run(requested);
+} else {
+  run("webgl");
+  run("webgl2");
+}
+if (new URLSearchParams(location.search).get("report") === "1") {
+  const endpoint = new URL(location.href);
+  endpoint.search = new URLSearchParams({ result: output.textContent }).toString();
+  fetch(endpoint, { cache: "no-store" }).catch(() => {});
+}
+if (location.hostname === "127.0.0.1" && location.port === "8765") {
+  const metal = document.getElementById("metal");
+  const labels = ["", "Metal device found", "No Metal device", "ANGLE feature set",
+    "ANGLE family", "MSL library created", "MSL compile failed", "Registration exception"];
+  async function refreshStatus() {
+    try {
+      const response = await fetch("/status", { cache: "no-store" });
+      if (!response.ok) throw new Error();
+      const mask = Number(await response.text());
+      const events = labels.filter((label, bit) => mask & (1 << bit));
+      metal.textContent = "Observed since boot\n" + (events.join("\n") || "No events received");
+    } catch {
+      metal.textContent = "Metal status unavailable";
+    }
+  }
+  for (const delay of [0, 1000, 3000, 8000]) setTimeout(refreshStatus, delay);
+}
+</script>
+</html>

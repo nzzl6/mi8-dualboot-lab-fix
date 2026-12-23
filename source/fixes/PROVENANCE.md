@@ -1,0 +1,13 @@
+# Fix source provenance
+
+- Menu: mi8-dualboot-lab commit 9dfb6f9492a6b129bdb6342ac1a2d89cbd4c21a5.
+- XNU base: dipper-xnu commit 5fcd75220a6bec12f55e2c8284f4d0854c73c24c.
+- Wi-Fi: mi8-radio-20261214-r4/source-export, both exported patches and corresponding component manifests. Historical R4-BT5 candidate SHA-256: 025ab698ff0fe94f9c6202a2cce856fe1849ed2d1c267b214f2fe88dd4a4b885; size 66,564,096 bytes.
+- Shutdown: the power overlay extracted from mi8-mic-pcm-20261212/build.sh, as invoked by the R4 build. The R4 build log recorded APFS, shutdown and microphone checks passed.
+- APFS implementation: hakios-shutdown-upstream commit f6255b626910bede2f147b91f763af359119fd9f, fs/apfs; paired local storage scripts from var-apfs.
+- Shared audio and Bluetooth route: mi8-audio-duplex-20261214 and mi8-radio-20261214-r4; kept because the R4-BT5 build and Bluetooth audio route depend on them.
+- Historical hardware record: mi8-motion-r6/硬件与驱动对照.md records R4-BT5 autojoin, headset audio/name and earlier start. No private source logs or device configuration are copied.
+- This is a source-only reconstruction. The historical image and private UEFI composition artifacts are unavailable in the exported R4 directory. A clean build and device regression are pending.
+- Compass motion bridge: the project's 2026-12-15 experiments `20261215-compass-hostrpc-03` and the later native-API run. `source/fixes/motion/probe.c.inc` is that run's final build input; `apply.py` is its host-service/RPC patch. Earlier evidence: raw CoreMotion acceleration/magnetometer callbacks worked in Compass; no heading callback or visual Compass result was obtained without the adapter.
+- Compass heading adapter: the local Bergamota-fix cal19 source at `local-fix/thermal23/magcollect/m8heading.m` and `heading-filter.h` (Bergamota dipper `6cd0a0f958a149ee736fcdfaa8733d4632494656`; reference README). Only the reference binaries' names and hashes were used for provenance; the adapter was recompiled as arm64 ALL for the stock iOS 16.5 Compass and no Apple app binary was added to this repository. The cal19 offsets were measured on the iOS 26 raw path and are not independently calibrated for the final iOS 16.5 build.
+- Camera bring-up: the project's prior staged iOS 16.5 camera probe (under the prepared `dipper-xnu` work tree, `tools/build/camera`, 2026-12-14) copied to `source/fixes/camera/`. The working Bergamota-fix `xnu/patches-12377/3075-dipper-camera-look.patch` pin table establishes GPIO75 on TLMM EAST 0x03500000 and documents why the previous NORTH write reset the phone. The corrected probe passed RAM-only full-power EEPROM/IMX363 identification on 2026-12-19. It is not yet an iOS Camera implementation.
